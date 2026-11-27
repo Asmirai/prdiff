@@ -1,0 +1,968 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>prdiff</title>
+<link rel="stylesheet" href="/vendor/diff2html.css">
+<link rel="stylesheet" href="/vendor/github-dark.css">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0d1117; --bg-inset: #010409; --bg-muted: #151b23; --bg-button: #212830; --bg-button-hover: #262c36;
+  --border: #3d444d; --border-muted: #3d444db3;
+  --fg: #f0f6fc; --fg-muted: #9198a1;
+  --accent: #4493f8; --open: #3fb950; --merged: #ab7df8; --closed: #f85149; --draft: #9198a1;
+  --open-bg: #238636; --merged-bg: #8957e5; --closed-bg: #da3633; --draft-bg: #656c76;
+  --neutral-muted: #656c7633;
+  --add-fg: #3fb950; --del-fg: #f85149; --mod-fg: #d29922;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --header-h: 56px;
+  --toolbar-h: 52px;
+  --ask-w: 0px;
+
+  --d2h-dark-color: var(--fg);
+  --d2h-dark-bg-color: var(--bg);
+  --d2h-dark-border-color: var(--border);
+  --d2h-dark-dim-color: var(--fg-muted);
+  --d2h-dark-line-border-color: transparent;
+  --d2h-dark-file-header-bg-color: var(--bg-muted);
+  --d2h-dark-file-header-border-color: var(--border);
+  --d2h-dark-ins-bg-color: #2ea04326;
+  --d2h-dark-ins-highlight-bg-color: #2ea04366;
+  --d2h-dark-del-bg-color: #f851491a;
+  --d2h-dark-del-highlight-bg-color: #f8514966;
+  --d2h-dark-change-ins-color: #2ea04326;
+  --d2h-dark-change-del-color: #f851491a;
+  --d2h-dark-info-bg-color: #388bfd1a;
+  --d2h-dark-info-border-color: transparent;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+button, input, select, textarea { font: inherit; color: inherit; }
+svg.octicon { fill: currentColor; vertical-align: text-bottom; flex: none; }
+code { font-family: var(--mono); font-size: 85%; background: var(--neutral-muted); padding: .1em .35em; border-radius: 6px; }
+kbd { font-family: var(--mono); font-size: 11px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--fg-muted); }
+
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-button); cursor: pointer; white-space: nowrap; font-size: 14px; }
+.btn:hover:not(:disabled) { background: var(--bg-button-hover); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn-sm { height: 28px; padding: 0 8px; font-size: 12px; }
+.btn-green { background: var(--open-bg); border-color: #ffffff1a; color: #fff; }
+.btn-green:hover:not(:disabled) { background: #29903b; }
+.btn-red { color: var(--closed); }
+.btn[aria-pressed="true"] { border-color: var(--accent); background: #388bfd1a; }
+.input { height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); outline: none; }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.input.bad { border-color: var(--closed); box-shadow: 0 0 0 1px var(--closed); }
+select.select { height: 28px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-button); font-size: 12px; cursor: pointer; }
+.muted { color: var(--fg-muted); }
+.add { color: var(--add-fg); font-family: var(--mono); font-size: 12px; }
+.del { color: var(--del-fg); font-family: var(--mono); font-size: 12px; }
+.sparkle { color: var(--merged); }
+.error-box { border: 1px solid var(--closed); background: #f851491a; border-radius: 6px; padding: 12px 16px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.message { padding: 32px; text-align: center; color: var(--fg-muted); }
+
+/* 上のバー */
+.topbar { position: sticky; top: 0; z-index: 30; height: var(--header-h); background: var(--bg-inset); border-bottom: 1px solid var(--border-muted); display: flex; align-items: center; gap: 16px; padding: 0 16px; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--fg); font-weight: 600; font-size: 16px; }
+.brand:hover { text-decoration: none; }
+.topsearch { margin-left: auto; flex: 1; max-width: 560px; position: relative; }
+.topsearch svg { position: absolute; left: 10px; top: 8px; color: var(--fg-muted); }
+.topsearch input { width: 100%; padding-left: 32px; background: var(--bg); }
+
+/* 一覧 */
+.list-page { max-width: 1012px; margin: 24px auto; padding: 0 16px; }
+.box { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.box-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--bg-muted); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.tabs { display: flex; gap: 4px; }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 0; background: none; color: var(--fg-muted); cursor: pointer; border-radius: 6px; }
+.tab:hover { color: var(--fg); }
+.tab[aria-selected="true"] { color: var(--fg); font-weight: 600; background: var(--bg-button); }
+.box-head .input { margin-left: auto; width: 280px; max-width: 100%; }
+.pr-row { display: flex; align-items: flex-start; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--border-muted); }
+.pr-row:first-child { border-top: 0; }
+.pr-row:hover { background: var(--bg-muted); }
+.pr-row .st { padding-top: 3px; }
+.pr-row .main { flex: 1; min-width: 0; }
+.pr-row .title { font-weight: 600; font-size: 16px; color: var(--fg); word-break: break-word; }
+.pr-row .title:hover { color: var(--accent); }
+.pr-row .meta { font-size: 12px; color: var(--fg-muted); margin-top: 2px; }
+.pr-row .stat { white-space: nowrap; padding-top: 3px; }
+.box-foot { padding: 12px 16px; text-align: center; border-top: 1px solid var(--border-muted); color: var(--fg-muted); }
+.box-foot:empty { display: none; }
+.c-open { color: var(--open); } .c-merged { color: var(--merged); } .c-closed { color: var(--closed); } .c-draft { color: var(--draft); }
+
+/* PR の画面 */
+.pr-page { padding: 0 24px; margin-right: var(--ask-w); }
+.pr-head { padding: 24px 0 16px; }
+.pr-title { font-size: 32px; font-weight: 400; margin: 0 0 8px; word-break: break-word; line-height: 1.25; }
+.pr-title .num { color: var(--fg-muted); font-weight: 300; }
+.pr-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--fg-muted); }
+.badge { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 2em; color: #fff; font-weight: 500; }
+.bg-open { background: var(--open-bg); } .bg-merged { background: var(--merged-bg); } .bg-closed { background: var(--closed-bg); } .bg-draft { background: var(--draft-bg); }
+.branch { color: var(--accent); background: #388bfd1a; }
+
+.toolbar { position: sticky; top: var(--header-h); z-index: 20; height: var(--toolbar-h); background: var(--bg); border-bottom: 1px solid var(--border-muted); container-type: inline-size; }
+.toolbar-in { height: 100%; display: flex; align-items: center; gap: 8px; }
+.toolbar .cats { display: flex; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
+.toolbar .right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+@container (max-width: 760px) { .toolbar .summary { visibility: hidden; } }
+
+.pr-body { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
+@media (max-width: 860px) { .pr-body { grid-template-columns: minmax(0, 1fr); } .tree-col { display: none; } }
+.tree-col { position: sticky; top: calc(var(--header-h) + var(--toolbar-h)); height: calc(100vh - var(--header-h) - var(--toolbar-h)); overflow: auto; padding: 16px 0; }
+.tree-col .input { width: 100%; margin-bottom: 8px; }
+.tree-row { display: flex; align-items: center; gap: 6px; height: 30px; padding-right: 8px; border-radius: 6px; cursor: pointer; position: relative; white-space: nowrap; color: var(--fg); }
+.tree-row:hover { background: var(--bg-muted); }
+.tree-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tree-row .dir-ic { color: #7d8590; }
+.tree-row.active { background: var(--neutral-muted); }
+.tree-row.active::before { content: ""; position: absolute; left: 0; top: 4px; bottom: 4px; width: 4px; border-radius: 4px; background: var(--accent); }
+.s-added { color: var(--add-fg); } .s-removed { color: var(--del-fg); } .s-modified { color: var(--mod-fg); } .s-renamed { color: var(--fg-muted); }
+
+.diff-col { padding-top: 16px; min-width: 0; }
+.diff-col .tail { height: 80vh; }
+.d2h-wrapper { text-align: left; }
+.d2h-file-wrapper { border-color: var(--border); border-radius: 6px; margin-bottom: 16px; scroll-margin-top: calc(var(--header-h) + var(--toolbar-h) + 16px); container-type: inline-size; overflow: visible; }
+.d2h-file-header { position: sticky; top: calc(var(--header-h) + var(--toolbar-h)); z-index: 10; height: auto; min-height: 44px; align-items: center; font-family: var(--font); border-radius: 6px 6px 0 0; gap: 8px; }
+.d2h-file-name-wrapper { min-width: 0; flex: 1; }
+.d2h-file-name { direction: rtl; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12px; }
+.d2h-file-header .d2h-icon, .d2h-file-header .d2h-tag { display: none; }
+.d2h-file-collapse { border-color: var(--border); color: var(--fg-muted); font-size: 12px; }
+.pd-head-extra { display: flex; align-items: center; gap: 10px; flex: none; }
+.d2h-code-line, .d2h-code-side-line, .d2h-code-linenumber, .d2h-code-line-ctn { font-family: var(--mono); font-size: 12px; line-height: 20px; }
+.d2h-diff-table { font-family: var(--mono); font-size: 12px; }
+.d2h-diff-tbody tr { line-height: 20px; }
+.d2h-code-linenumber.d2h-ins { background-color: #3fb9504d; }
+.d2h-code-linenumber.d2h-del { background-color: #f851494d; }
+.d2h-code-linenumber.d2h-info { background-color: #388bfd33; }
+.d2h-code-linenumber.pd-noted { box-shadow: inset 3px 0 0 var(--merged); }
+.hljs { background: transparent !important; }
+.d2h-file-diff { border-radius: 0 0 6px 6px; }
+
+.pd-overview { padding: 10px 16px; background: #ab7df81a; border-bottom: 1px solid var(--border-muted); font-size: 14px; line-height: 1.7; }
+.pd-overview-label { display: flex; align-items: center; gap: 6px; color: var(--merged); font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.pd-explain-error { padding: 10px 16px; background: #f851491a; border-bottom: 1px solid var(--closed); color: var(--fg); font-size: 13px; }
+.pd-explain-error pre { margin: 4px 0 0; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; color: var(--fg-muted); }
+tr.pd-note-row td { padding: 6px 0 10px; background: var(--bg); }
+.pd-note { position: sticky; left: 8em; margin-left: 8em; max-width: min(860px, calc(100cqw - 8em - 40px)); border: 1px solid var(--border); background: var(--bg-muted); border-radius: 6px; padding: 10px 14px; font-family: var(--font); font-size: 14px; line-height: 1.7; white-space: normal; word-break: break-word; }
+.pd-note-top { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+.pd-note-top .label { color: var(--merged); font-size: 12px; font-weight: 600; display: inline-flex; gap: 4px; align-items: center; }
+.pd-note-top a { margin-left: auto; font-size: 12px; cursor: pointer; }
+
+/* 質問欄 */
+.ask { position: fixed; top: var(--header-h); right: 0; bottom: 0; width: var(--ask-w); z-index: 25; background: var(--bg); border-left: 1px solid var(--border); display: none; flex-direction: column; }
+body.ask-open .ask { display: flex; }
+.ask-grip { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; }
+.ask-grip:hover, .ask-grip.drag { background: var(--accent); }
+.ask-head { display: flex; align-items: center; gap: 8px; height: var(--toolbar-h); padding: 0 12px 0 16px; border-bottom: 1px solid var(--border-muted); flex: none; }
+.ask-head .ttl { font-weight: 600; display: flex; align-items: center; gap: 6px; flex: 1; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--fg-muted); cursor: pointer; }
+.icon-btn:hover { background: var(--bg-button-hover); color: var(--fg); }
+.ask-log { flex: 1; overflow-y: auto; padding: 16px; }
+.ask-empty { color: var(--fg-muted); line-height: 1.8; }
+.msg { margin-bottom: 20px; }
+.msg-user { background: var(--bg-muted); border-radius: 8px; padding: 10px 14px; }
+.msg-label { font-size: 12px; color: var(--fg-muted); font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.msg-user .text { white-space: pre-wrap; word-break: break-word; }
+.quote { border-left: 3px solid var(--merged); padding: 4px 10px; margin-bottom: 8px; font-family: var(--mono); font-size: 12px; max-height: 6em; overflow: hidden; white-space: pre-wrap; word-break: break-all; color: var(--fg-muted); }
+.quote .qpath { color: var(--fg); }
+.tools { margin-bottom: 8px; }
+.tools div { font-family: var(--mono); font-size: 12px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.answer { font-size: 15px; line-height: 1.85; word-break: break-word; }
+.answer p { margin: 0 0 .8em; }
+.answer ul, .answer ol { margin: 0 0 .8em; padding-left: 1.6em; }
+.answer pre { background: var(--bg-muted); border: 1px solid var(--border-muted); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.6; margin: 0 0 .8em; }
+.answer pre code { background: none; padding: 0; font-size: 12px; }
+.cursor { color: var(--merged); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cursor { animation: none; } }
+.ans-error { color: var(--closed); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.ask-foot { flex: none; padding: 12px 16px 16px; }
+.composer { border: 1px solid var(--border); border-radius: 8px; background: var(--bg-muted); }
+.composer:focus-within { border-color: var(--accent); }
+.chip { display: flex; align-items: flex-start; gap: 6px; margin: 8px 8px 0; padding: 6px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border-muted); }
+.chip .quote { margin: 0; flex: 1; min-width: 0; }
+.composer textarea { display: block; width: 100%; border: 0; outline: none; resize: none; background: transparent; padding: 10px 12px; max-height: 40vh; min-height: 44px; line-height: 1.6; }
+.composer-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; }
+.composer-bar .hint { font-size: 12px; color: var(--fg-muted); flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/" id="brand"></a>
+  <div class="topsearch" id="topsearch"></div>
+</header>
+<main id="app"></main>
+<aside class="ask" id="ask"></aside>
+<script src="/vendor/diff2html-ui.js"></script>
+<script>
+'use strict';
+const ICONS = "__ICONS__";
+
+// ---- 小さな道具 ----
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k);
+  return el;
+}
+function icon(name, cls) {
+  const t = document.createElement('template');
+  t.innerHTML = ICONS[name] || '';
+  const svg = t.content.firstElementChild || document.createElement('span');
+  if (cls) svg.classList.add(...cls.split(' '));
+  return svg;
+}
+// `…` を code にし、ほかは文字として入れる
+function inline(text) {
+  const frag = document.createDocumentFragment();
+  const parts = String(text).replace(/\*\*(.+?)\*\*/g, '$1').split(/(`[^`\n]+`)/);
+  for (const p of parts) {
+    if (p.length > 2 && p.startsWith('`') && p.endsWith('`')) frag.append(h('code', null, p.slice(1, -1)));
+    else if (p) frag.append(p);
+  }
+  return frag;
+}
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, String(v)); } catch {} },
+};
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  let data;
+  try { data = await res.json(); } catch { throw new Error(`サーバーの返事を読めませんでした（${res.status}）`); }
+  if (!res.ok || data.error) throw new Error(data.error || `失敗しました（${res.status}）`);
+  return data;
+}
+const postJson = (path, body, signal) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+const rtf = new Intl.RelativeTimeFormat('ja', { numeric: 'auto' });
+function ago(iso) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  const units = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]];
+  for (const [u, sec] of units) if (Math.abs(s) >= sec) return rtf.format(Math.round(s / sec), u);
+  return 'たった今';
+}
+function prState(pr) {
+  if (pr.isDraft && pr.state === 'OPEN') return { key: 'draft', icon: 'git-pull-request-draft', label: 'Draft' };
+  if (pr.state === 'MERGED') return { key: 'merged', icon: 'git-merge', label: 'Merged' };
+  if (pr.state === 'CLOSED') return { key: 'closed', icon: 'git-pull-request-closed', label: 'Closed' };
+  return { key: 'open', icon: 'git-pull-request', label: 'Open' };
+}
+const PR_HASH_RE = /^#\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+const PR_URL_RE = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+const app = document.getElementById('app');
+
+// ---- 上のバー ----
+document.getElementById('brand').append(icon('git-pull-request'), 'prdiff');
+{
+  const input = h('input', { class: 'input', type: 'text', placeholder: 'PR の URL を貼って Enter（他の人の PR も開けます）', spellcheck: 'false' });
+  input.addEventListener('input', () => input.classList.remove('bad'));
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    const m = input.value.match(PR_URL_RE);
+    if (!m) { input.classList.add('bad'); return; }
+    input.value = '';
+    location.hash = `#/${m[1]}/${m[2]}/pull/${m[3]}`;
+  });
+  document.getElementById('topsearch').append(icon('search'), input);
+}
+
+// ---- 画面の切り替え ----
+let navToken = 0;
+let current = null; // 今の PR の画面の状態
+function route() {
+  const token = ++navToken;
+  const m = location.hash.match(PR_HASH_RE);
+  teardownPr();
+  window.scrollTo(0, 0);
+  if (m) showPr(m[1], m[2], m[3], token);
+  else showList(token);
+}
+window.addEventListener('hashchange', route);
+
+// ---- 一覧 ----
+const list = { state: 'open', filter: '', cache: {} };
+const TABS = [['open', 'Open', 'git-pull-request'], ['merged', 'Merged', 'git-merge'], ['closed', 'Closed', 'git-pull-request-closed'], ['all', 'すべて', null]];
+
+function showList(token) {
+  document.body.classList.remove('ask-open');
+  updateAskWidth();
+  app.replaceChildren();
+  const tabs = h('div', { class: 'tabs', role: 'tablist' });
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'タイトル・リポジトリで絞り込む', value: list.filter });
+  const rows = h('div');
+  const foot = h('div', { class: 'box-foot' });
+  const box = h('div', { class: 'box' }, h('div', { class: 'box-head' }, tabs, filter), rows, foot);
+  app.append(h('div', { class: 'list-page' }, box));
+
+  function drawTabs() {
+    tabs.replaceChildren(...TABS.map(([key, label, ic]) => h('button', {
+      class: 'tab', role: 'tab', 'aria-selected': String(list.state === key),
+      onclick: () => { list.state = key; drawTabs(); load(); },
+    }, ic ? icon(ic) : null, label)));
+  }
+  function drawRows() {
+    const c = list.cache[list.state];
+    foot.replaceChildren();
+    if (!c) return;
+    if (c.error) { rows.replaceChildren(h('div', { style: 'padding:16px' }, h('div', { class: 'error-box' }, c.error))); return; }
+    const q = list.filter.trim().toLowerCase();
+    const nodes = c.nodes.filter((n) => n && n.number && (!q || `${n.title} ${n.repository.nameWithOwner} #${n.number}`.toLowerCase().includes(q)));
+    if (!nodes.length) rows.replaceChildren(h('div', { class: 'message' }, '該当する PR はありません'));
+    else rows.replaceChildren(...nodes.map((n) => {
+      const st = prState(n);
+      const href = `#/${n.repository.nameWithOwner}/pull/${n.number}`;
+      return h('div', { class: 'pr-row' },
+        h('span', { class: `st c-${st.key}`, title: st.label }, icon(st.icon)),
+        h('div', { class: 'main' },
+          h('a', { class: 'title', href }, n.title),
+          h('div', { class: 'meta' }, `${n.repository.nameWithOwner} #${n.number} · ${ago(n.updatedAt)}に更新 · ${n.changedFiles} ファイル`)),
+        h('span', { class: 'stat' }, h('span', { class: 'add' }, `+${n.additions}`), ' ', h('span', { class: 'del' }, `−${n.deletions}`)));
+    }));
+    if (c.loadingMore) foot.append('読み込み中…');
+    else if (c.pageInfo.hasNextPage) foot.append(h('button', { class: 'btn', onclick: () => load(true) }, `さらに読み込む（${c.nodes.length} / ${c.issueCount} 件）`));
+    else foot.append(`${c.issueCount} 件`);
+  }
+  async function load(more) {
+    const state = list.state;
+    const c = list.cache[state];
+    if (c && !more && !c.error) { drawRows(); return; }
+    if (!more) { rows.replaceChildren(h('div', { class: 'message' }, '読み込み中…')); foot.replaceChildren(); }
+    else { c.loadingMore = true; drawRows(); }
+    try {
+      const after = more ? c.pageInfo.endCursor : '';
+      const data = await api(`/api/prs?state=${state}${after ? '&after=' + encodeURIComponent(after) : ''}`);
+      if (more) { c.nodes.push(...data.nodes); c.pageInfo = data.pageInfo; c.issueCount = data.issueCount; c.loadingMore = false; }
+      else list.cache[state] = { nodes: data.nodes, pageInfo: data.pageInfo, issueCount: data.issueCount };
+    } catch (e) {
+      if (more) c.loadingMore = false; else list.cache[state] = { error: e.message };
+    }
+    if (token !== navToken || state !== list.state) return;
+    drawRows();
+  }
+  filter.addEventListener('input', () => { list.filter = filter.value; drawRows(); });
+  drawTabs();
+  load();
+}
+
+// ---- PR の画面 ----
+const CATS = [['prod', '本番コード'], ['test', 'テスト'], ['docs', '文書'], ['generated', '自動生成']];
+const STATUS_ICON = { added: 'diff-added', removed: 'diff-removed', modified: 'diff-modified', renamed: 'diff-renamed' };
+const prCache = new Map();   // key → { pr, files }
+const prUi = new Map();      // key → { shown:Set, explain:Map, collapsed:Set, filter }
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+let effort = EFFORTS.includes(store.get('prdiff.effort', 'low')) ? store.get('prdiff.effort', 'low') : 'low';
+const effortSelects = new Set();
+function effortSelect() {
+  const sel = h('select', { class: 'select', title: 'Claude Code の考える深さ' }, ...EFFORTS.map((e) => h('option', { value: e }, `effort: ${e}`)));
+  sel.value = effort;
+  sel.addEventListener('change', () => {
+    effort = sel.value; store.set('prdiff.effort', effort);
+    for (const s of effortSelects) if (s.isConnected) s.value = effort; else effortSelects.delete(s);
+  });
+  effortSelects.add(sel);
+  return sel;
+}
+
+function teardownPr() {
+  if (current?.observer) current.observer.disconnect();
+  current = null;
+}
+
+async function showPr(owner, repo, number, token) {
+  const key = `${owner}/${repo}/${number}`.toLowerCase();
+  app.replaceChildren(h('div', { class: 'message' }, `${owner}/${repo} #${number} を読み込み中…`));
+  let data = prCache.get(key);
+  if (!data) {
+    try {
+      data = await api(`/api/pr?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&number=${number}`);
+    } catch (e) {
+      if (token !== navToken) return;
+      app.replaceChildren(h('div', { class: 'list-page' }, h('div', { class: 'error-box' }, e.message)));
+      return;
+    }
+    prCache.set(key, data);
+  }
+  if (token !== navToken) return;
+  if (!prUi.has(key)) prUi.set(key, { shown: new Set(['prod']), explain: new Map(), collapsed: new Set(), filter: '' });
+  const ui = prUi.get(key);
+  current = { key, owner, repo, number, data, ui, token, observer: null, wrappers: [], treeRows: new Map(), activePath: null };
+  data.files.forEach((f, i) => { f.index = i; });
+  renderPr();
+  openConversation(owner, repo, number);
+  // 前に作った解説を読み戻す
+  try {
+    const saved = await api(`/api/explanations?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&number=${number}`);
+    for (const [path, ex] of Object.entries(saved)) {
+      if (!ui.explain.has(path) || ui.explain.get(path).status === 'error') ui.explain.set(path, { status: 'done', data: ex, hidden: false });
+    }
+    if (current && current.key === key && token === navToken) applyAllExplanations();
+  } catch {}
+}
+
+function renderPr() {
+  const { data, ui, owner, repo, number } = current;
+  const pr = data.pr;
+  const st = prState(pr);
+  const head = h('div', { class: 'pr-head' },
+    h('h1', { class: 'pr-title' }, pr.title, ' ', h('span', { class: 'num' }, `#${pr.number}`)),
+    h('div', { class: 'pr-meta' },
+      h('span', { class: `badge bg-${st.key}` }, icon(st.icon), st.label),
+      h('span', null, h('b', { style: 'color:var(--fg)' }, pr.author?.login || '?'), ' が ', h('code', { class: 'branch' }, pr.baseRefName), ' ← ', h('code', { class: 'branch' }, pr.headRefName)),
+      h('span', null, '·'),
+      h('a', { href: `${pr.url}/files`, target: '_blank', rel: 'noopener noreferrer' }, 'GitHub で開く ', icon('link-external'))));
+
+  const cats = h('div', { class: 'cats' });
+  const summary = h('span', { class: 'summary muted' });
+  const askBtn = h('button', { class: 'btn btn-sm', onclick: () => openAsk(true) },
+    icon('sparkle-fill', 'sparkle'), '質問', h('kbd', null, navigator.platform.startsWith('Mac') ? '⌘ I' : 'Ctrl I'));
+  const toolbar = h('div', { class: 'toolbar' }, h('div', { class: 'toolbar-in' }, cats, h('div', { class: 'right' }, effortSelect(), summary, askBtn)));
+
+  const treeFilter = h('input', { class: 'input', type: 'search', placeholder: 'ファイルを絞り込む', value: ui.filter });
+  const tree = h('div');
+  const treeCol = h('nav', { class: 'tree-col' }, treeFilter, tree);
+  const diff = h('div');
+  const diffCol = h('div', { class: 'diff-col' }, diff, h('div', { class: 'tail' }));
+  app.replaceChildren(h('div', { class: 'pr-page' }, head, toolbar, h('div', { class: 'pr-body' }, treeCol, diffCol)));
+  Object.assign(current, { cats, summary, tree, diff, treeCol });
+
+  let timer;
+  treeFilter.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { ui.filter = treeFilter.value; drawFiles(); }, 150);
+  });
+  diff.addEventListener('mouseup', onDiffMouseUp);
+  drawCats();
+  drawFiles();
+}
+
+function drawCats() {
+  const { data, ui, cats } = current;
+  cats.replaceChildren();
+  for (const [cat, label] of CATS) {
+    const fs = data.files.filter((f) => f.category === cat);
+    if (!fs.length) continue;
+    const add = fs.reduce((s, f) => s + f.additions, 0), del = fs.reduce((s, f) => s + f.deletions, 0);
+    cats.append(h('button', {
+      class: 'btn btn-sm', 'aria-pressed': String(ui.shown.has(cat)),
+      onclick: () => { ui.shown.has(cat) ? ui.shown.delete(cat) : ui.shown.add(cat); drawCats(); drawFiles(); },
+    }, label, h('span', { class: 'muted' }, String(fs.length)), h('span', { class: 'add' }, `+${add}`), h('span', { class: 'del' }, `−${del}`)));
+  }
+}
+
+function visibleFiles() {
+  const { data, ui } = current;
+  const q = ui.filter.trim().toLowerCase();
+  return data.files.filter((f) => ui.shown.has(f.category) && (!q || f.path.toLowerCase().includes(q)));
+}
+
+function drawFiles() {
+  const files = visibleFiles();
+  const { data, summary } = current;
+  const add = files.reduce((s, f) => s + f.additions, 0), del = files.reduce((s, f) => s + f.deletions, 0);
+  summary.replaceChildren(`${files.length} / ${data.files.length} ファイルを表示 `, h('span', { class: 'add' }, `+${add}`), ' ', h('span', { class: 'del' }, `−${del}`));
+  drawTree(files);
+  drawDiff(files);
+}
+
+// ファイルの木
+function drawTree(files) {
+  const { tree, ui } = current;
+  const root = { dirs: new Map(), files: [] };
+  for (const f of files) {
+    const parts = f.path.split('/');
+    let node = root;
+    for (const p of parts.slice(0, -1)) {
+      if (!node.dirs.has(p)) node.dirs.set(p, { dirs: new Map(), files: [] });
+      node = node.dirs.get(p);
+    }
+    node.files.push({ name: parts[parts.length - 1], file: f });
+  }
+  current.treeRows = new Map();
+  const out = [];
+  const walk = (node, depth, prefix) => {
+    for (const name of [...node.dirs.keys()].sort((a, b) => a.localeCompare(b))) {
+      let d = node.dirs.get(name), label = name;
+      while (d.files.length === 0 && d.dirs.size === 1) {
+        const [n2, d2] = [...d.dirs.entries()][0];
+        label += '/' + n2; d = d2;
+      }
+      const full = prefix + label;
+      const closed = ui.collapsed.has(full);
+      out.push(h('div', {
+        class: 'tree-row', style: `padding-left:${depth * 16 + 4}px`, title: full,
+        onclick: () => { closed ? ui.collapsed.delete(full) : ui.collapsed.add(full); drawTree(visibleFiles()); markActive(current.activePath, false); },
+      }, icon(closed ? 'chevron-right' : 'chevron-down', 'muted'), icon(closed ? 'file-directory-fill' : 'file-directory-open-fill', 'dir-ic'), h('span', { class: 'name' }, label)));
+      if (!closed) walk(d, depth + 1, full + '/');
+    }
+    for (const { name, file } of node.files.sort((a, b) => a.name.localeCompare(b.name))) {
+      const row = h('div', {
+        class: 'tree-row', style: `padding-left:${depth * 16 + 24}px`, title: file.path,
+        onclick: () => document.getElementById(`f${file.index}`)?.scrollIntoView({ block: 'start' }),
+      }, h('span', { class: 'name' }, name), icon(STATUS_ICON[file.status] || 'file', `s-${file.status}`));
+      current.treeRows.set(file.path, row);
+      out.push(row);
+    }
+  };
+  walk(root, 0, '');
+  tree.replaceChildren(...out);
+}
+
+function markActive(path, scroll = true) {
+  if (!current) return;
+  current.activePath = path;
+  for (const [p, row] of current.treeRows) row.classList.toggle('active', p === path);
+  const row = current.treeRows.get(path);
+  if (row && scroll) {
+    const col = current.treeCol, r = row.getBoundingClientRect(), c = col.getBoundingClientRect();
+    if (r.top < c.top + 48 || r.bottom > c.bottom) col.scrollTop += r.top - c.top - c.height / 3;
+  }
+}
+
+// 差分
+function drawDiff(files) {
+  const { diff } = current;
+  if (current.observer) current.observer.disconnect();
+  current.wrappers = [];
+  if (!files.length) {
+    diff.replaceChildren(h('div', { class: 'message' }, '表示するファイルがありません。上のボタンで種類を選んでください。'));
+    return;
+  }
+  diff.replaceChildren();
+  const cfg = { outputFormat: 'line-by-line', drawFileList: false, matching: 'lines', colorScheme: 'dark', highlight: true, fileContentToggle: true, stickyFileHeaders: false };
+  let wrappers;
+  const ui0 = new Diff2HtmlUI(diff, files.map((f) => f.patch.endsWith('\n') ? f.patch : f.patch + '\n').join(''), cfg);
+  ui0.draw(); ui0.highlightCode();
+  wrappers = [...diff.querySelectorAll('.d2h-file-wrapper')];
+  if (wrappers.length !== files.length) {
+    // ファイルの数が合わないとき（見出しだけの差分など）は 1 つずつ描いて対応を保つ
+    diff.replaceChildren();
+    wrappers = files.map((f) => {
+      const box = h('div');
+      diff.append(box);
+      const u = new Diff2HtmlUI(box, f.patch.endsWith('\n') ? f.patch : f.patch + '\n', cfg);
+      u.draw(); u.highlightCode();
+      return box.querySelector('.d2h-file-wrapper') || box.appendChild(h('div', { class: 'd2h-file-wrapper' }, h('div', { class: 'd2h-file-header' }, h('span', { class: 'd2h-file-name-wrapper' }, h('span', { class: 'd2h-file-name' }, f.path)))));
+    });
+  }
+  wrappers.forEach((w, i) => {
+    const f = files[i];
+    w.id = `f${f.index}`;
+    w.dataset.index = String(f.index);
+    const header = w.querySelector('.d2h-file-header');
+    const nameEl = header.querySelector('.d2h-file-name');
+    if (nameEl) { nameEl.textContent = '‎' + (nameEl.textContent || f.path) + '‎'; nameEl.title = f.path; }
+    const btn = h('button', { class: 'btn btn-sm pd-explain-btn', onclick: () => onExplainClick(f) });
+    const extra = h('span', { class: 'pd-head-extra' }, btn, h('span', null, h('span', { class: 'add' }, `+${f.additions}`), ' ', h('span', { class: 'del' }, `−${f.deletions}`)));
+    const collapse = header.querySelector('.d2h-file-collapse');
+    if (collapse) header.insertBefore(extra, collapse); else header.append(extra);
+    current.wrappers.push({ w, f, btn });
+    applyExplanation(f.path);
+  });
+
+  // 上の方にあるファイルを木で選ぶ
+  const top = 56 + 52 + 20;
+  const visible = new Set();
+  current.observer = new IntersectionObserver((entries) => {
+    for (const e of entries) e.isIntersecting ? visible.add(e.target) : visible.delete(e.target);
+    let best = null;
+    for (const el of visible) if (!best || +el.dataset.index < +best.dataset.index) best = el;
+    if (best) markActive(current.data.files[+best.dataset.index].path);
+  }, { rootMargin: `-${top}px 0px -70% 0px` });
+  for (const { w } of current.wrappers) current.observer.observe(w);
+}
+
+// ---- 解説 ----
+async function onExplainClick(f) {
+  const ctx = current;
+  const st = ctx.ui.explain.get(f.path);
+  if (st?.status === 'loading') return;
+  if (st?.status === 'done') { st.hidden = !st.hidden; applyExplanation(f.path); return; }
+  const ui = ctx.ui;
+  ui.explain.set(f.path, { status: 'loading' });
+  applyExplanation(f.path);
+  let next;
+  try {
+    const res = await postJson('/api/explain', { owner: ctx.owner, repo: ctx.repo, number: ctx.number, path: f.path, effort });
+    let data;
+    try { data = await res.json(); } catch { throw new Error(`サーバーの返事を読めませんでした（${res.status}）`); }
+    if (!res.ok || data.error) throw new Error(data.error || `失敗しました（${res.status}）`);
+    next = { status: 'done', data, hidden: false };
+  } catch (e) {
+    next = { status: 'error', error: e.message };
+  }
+  ui.explain.set(f.path, next);
+  if (current && current.key === ctx.key && current.token === navToken) applyExplanation(f.path);
+}
+
+function applyAllExplanations() {
+  if (!current) return;
+  for (const { f } of current.wrappers) applyExplanation(f.path);
+}
+
+function applyExplanation(path) {
+  if (!current) return;
+  const entry = current.wrappers.find((x) => x.f.path === path);
+  if (!entry) return;
+  const { w, btn, f } = entry;
+  const st = current.ui.explain.get(path);
+  // 前に差し込んだものを外す
+  w.querySelectorAll('.pd-overview, .pd-explain-error, tr.pd-note-row').forEach((el) => el.remove());
+  w.querySelectorAll('.pd-noted').forEach((el) => el.classList.remove('pd-noted'));
+  btn.disabled = false;
+  if (!st) { btn.replaceChildren(icon('sparkle-fill', 'sparkle'), '解説'); return; }
+  if (st.status === 'loading') { btn.disabled = true; btn.replaceChildren(icon('sparkle-fill', 'sparkle'), '解説を作成中…'); return; }
+  const header = w.querySelector('.d2h-file-header');
+  if (st.status === 'error') {
+    btn.replaceChildren(icon('sparkle-fill', 'sparkle'), '解説');
+    header.after(h('div', { class: 'pd-explain-error' }, '解説を作れませんでした。もう一度「解説」を押してください。', h('pre', null, st.error)));
+    return;
+  }
+  if (st.hidden) { btn.replaceChildren(icon('sparkle-fill', 'sparkle'), '解説を出す'); return; }
+  btn.replaceChildren(icon('sparkle-fill', 'sparkle'), '解説を隠す');
+  header.after(h('div', { class: 'pd-overview' }, h('div', { class: 'pd-overview-label' }, icon('sparkle-fill'), '概要'), h('div', null, inline(st.data.overview))));
+  // 表の行を "変更前|変更後" で引く
+  const map = new Map();
+  for (const tr of w.querySelectorAll('tbody.d2h-diff-tbody > tr')) {
+    const num = tr.querySelector('.d2h-code-linenumber');
+    if (!num) continue;
+    const o = num.querySelector('.line-num1')?.textContent.trim() || '';
+    const n = num.querySelector('.line-num2')?.textContent.trim() || '';
+    if (o || n) map.set(`${o}|${n}`, tr);
+  }
+  for (const note of st.data.notes || []) {
+    const trs = note.rows.map((r) => map.get(`${r.old ?? ''}|${r.new ?? ''}`)).filter(Boolean);
+    if (!trs.length) continue;
+    for (const tr of trs) tr.querySelector('.d2h-code-linenumber')?.classList.add('pd-noted');
+    const last = trs[trs.length - 1];
+    const code = trs.map((tr) => {
+      const ctn = tr.querySelector('.d2h-code-line-ctn');
+      const pre = tr.querySelector('.d2h-code-line-prefix')?.textContent.replace(/ /g, ' ') || ' ';
+      return pre + (ctn ? ctn.textContent : '');
+    }).join('\n');
+    const ask = h('a', { onclick: (e) => { e.preventDefault(); setAskContext({ path: f.path, quote: code.slice(0, 8000), note: note.text.slice(0, 4000) }); openAsk(true); } }, '質問する');
+    const box = h('div', { class: 'pd-note' }, h('div', { class: 'pd-note-top' }, h('span', { class: 'label' }, icon('sparkle-fill'), '解説'), ask), h('div', null, inline(note.text)));
+    last.after(h('tr', { class: 'pd-note-row' }, h('td', { colspan: '2' }, box)));
+  }
+}
+
+// ---- 質問欄 ----
+const askEl = document.getElementById('ask');
+const ask = {
+  open: store.get('prdiff.askOpen', '0') === '1',
+  width: parseInt(store.get('prdiff.askWidth', '560'), 10) || 560,
+  conv: null,      // { key, owner, repo, number, messages, busy, controller }
+  context: null,
+  els: null,
+};
+function askWidthPx() { return Math.max(360, Math.min(ask.width, window.innerWidth - 640)); }
+function updateAskWidth() {
+  const on = ask.open && !!current;
+  document.body.classList.toggle('ask-open', on);
+  document.documentElement.style.setProperty('--ask-w', on ? askWidthPx() + 'px' : '0px');
+}
+window.addEventListener('resize', updateAskWidth);
+
+function buildAsk() {
+  const grip = h('div', { class: 'ask-grip' });
+  const newBtn = h('button', { class: 'btn btn-sm', onclick: newConversation }, icon('plus'), '新しい会話');
+  const close = h('button', { class: 'icon-btn', title: '閉じる', onclick: () => openAsk(false) }, icon('x'));
+  const log = h('div', { class: 'ask-log' });
+  const chip = h('div');
+  const ta = h('textarea', { rows: '1', placeholder: '質問を書く' });
+  const hint = h('span', { class: 'hint' }, 'Enter で送る・Shift + Enter で改行');
+  const sendBtn = h('button', { class: 'btn btn-sm btn-green', onclick: send }, icon('paper-airplane'), '送る');
+  const stopBtn = h('button', { class: 'btn btn-sm btn-red', onclick: stop }, icon('square-fill'), '止める');
+  const action = h('span');
+  const bar = h('div', { class: 'composer-bar' }, effortSelect(), hint, action);
+  askEl.append(grip,
+    h('div', { class: 'ask-head' }, h('span', { class: 'ttl' }, icon('sparkle-fill', 'sparkle'), 'この PR について質問'), newBtn, close),
+    log,
+    h('div', { class: 'ask-foot' }, h('div', { class: 'composer' }, chip, ta, bar)));
+  ask.els = { log, chip, ta, newBtn, sendBtn, stopBtn, action };
+
+  const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, window.innerHeight * 0.4) + 'px'; };
+  ta.addEventListener('input', grow);
+  ta.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    if (!ask.conv?.busy) send();
+  });
+  grip.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    grip.classList.add('drag');
+    grip.setPointerCapture(e.pointerId);
+    const move = (ev) => { ask.width = Math.round(window.innerWidth - ev.clientX); updateAskWidth(); };
+    const up = () => {
+      grip.classList.remove('drag');
+      ask.width = askWidthPx(); store.set('prdiff.askWidth', ask.width);
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+  });
+}
+buildAsk();
+
+function openAsk(open) {
+  ask.open = open;
+  store.set('prdiff.askOpen', open ? '1' : '0');
+  updateAskWidth();
+  if (open && current) ask.els.ta.focus();
+}
+
+document.addEventListener('keydown', (e) => {
+  const mod = navigator.platform.startsWith('Mac') ? e.metaKey : e.ctrlKey;
+  if (!mod || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'i' || !current) return;
+  e.preventDefault();
+  openAsk(true);
+});
+
+async function openConversation(owner, repo, number) {
+  const key = `${owner}/${repo}/${number}`.toLowerCase();
+  updateAskWidth();
+  if (ask.conv?.key === key) { renderAsk(); return; }
+  const conv = { key, owner, repo, number, messages: [], busy: false, controller: null, loaded: false };
+  ask.conv = conv;
+  ask.context = null;
+  renderAsk();
+  try {
+    const data = await api(`/api/conversation?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&number=${number}`);
+    if (ask.conv === conv && !conv.messages.length) conv.messages = Array.isArray(data.messages) ? data.messages : [];
+  } catch {}
+  conv.loaded = true;
+  if (ask.conv === conv) { renderAsk(); scrollLogBottom(); }
+}
+
+function newConversation() {
+  const c = ask.conv;
+  if (!c || c.busy) return;
+  c.messages = [];
+  saveConversation(c);
+  renderAsk();
+}
+
+function setAskContext(ctx) { ask.context = ctx; renderChip(); }
+
+function quoteEl(ctx) {
+  return h('div', { class: 'quote' }, ctx.path ? h('div', { class: 'qpath' }, ctx.path) : null, ctx.quote || '');
+}
+
+function renderChip() {
+  const { chip } = ask.els;
+  chip.replaceChildren();
+  if (!ask.context) return;
+  chip.append(h('div', { class: 'chip' }, quoteEl(ask.context), h('button', { class: 'icon-btn', title: '外す', onclick: () => setAskContext(null) }, icon('x'))));
+}
+
+function renderAsk() {
+  const { log, newBtn, action, sendBtn, stopBtn } = ask.els;
+  const c = ask.conv;
+  const busy = !!c?.busy;
+  newBtn.disabled = busy;
+  action.replaceChildren(busy ? stopBtn : sendBtn);
+  renderChip();
+  if (!c || !c.messages.length) {
+    log.replaceChildren(h('p', { class: 'ask-empty' }, 'この PR の差分について質問できます。差分の中で行を選んでから質問すると、選んだ部分について答えます。手元に clone があるリポジトリなら、Claude Code が差分の外のコードも読んで答えます。'));
+    return;
+  }
+  log.replaceChildren(...c.messages.map(renderMessage));
+}
+
+function renderMessage(m) {
+  if (m.role === 'user') {
+    return h('div', { class: 'msg msg-user' }, h('div', { class: 'msg-label' }, 'あなた'),
+      m.context && (m.context.path || m.context.quote) ? quoteEl(m.context) : null,
+      h('div', { class: 'text' }, m.text));
+  }
+  const el = h('div', { class: 'msg msg-assistant' });
+  fillAnswer(el, m);
+  return el;
+}
+
+function fillAnswer(el, m) {
+  const secs = m.status === 'streaming' ? Math.floor((Date.now() - m.started) / 1000) : m.seconds;
+  const kids = [h('div', { class: 'msg-label' }, icon('sparkle-fill', 'sparkle'), `Claude Code · effort ${m.effort} · ${secs ?? 0} 秒`)];
+  if (m.tools?.length) kids.push(h('div', { class: 'tools' }, ...m.tools.map((t) => h('div', { title: t }, '› ' + t))));
+  const body = h('div', { class: 'answer' });
+  if (m.text) renderAnswerText(body, m.text);
+  if (m.status === 'streaming') {
+    if (!m.text) body.append(h('p', { class: 'muted' }, `考えています…（${secs} 秒）`));
+    else {
+      const lastBlock = body.lastElementChild;
+      const target = lastBlock && (lastBlock.tagName === 'UL' || lastBlock.tagName === 'OL') ? lastBlock.lastElementChild : lastBlock;
+      (target && target.tagName !== 'PRE' ? target : body).append(h('span', { class: 'cursor' }, '▍'));
+    }
+  }
+  kids.push(body);
+  if (m.status === 'stopped') kids.push(h('div', { class: 'muted', style: 'font-size:12px' }, '途中で止めました'));
+  if (m.status === 'error') kids.push(h('div', { class: 'ans-error' }, '答えを作れませんでした。' + (m.error ? '\n' + m.error : '')));
+  el.replaceChildren(...kids);
+}
+
+// Markdown を HTML にせず、行を見て塊に分ける
+function renderAnswerText(body, text) {
+  const lines = text.replace(/\r/g, '').split('\n');
+  let i = 0;
+  let para = [];
+  const flush = () => {
+    if (!para.length) return;
+    const p = h('p');
+    para.forEach((l, k) => { if (k) p.append(h('br')); p.append(inline(l)); });
+    body.append(p);
+    para = [];
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      flush();
+      const code = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+      i++;
+      body.append(h('pre', null, h('code', null, code.join('\n'))));
+      continue;
+    }
+    const ul = /^\s*[-*] (.*)$/, ol = /^\s*\d+\. (.*)$/;
+    if (ul.test(line) || ol.test(line)) {
+      flush();
+      const isOl = !ul.test(line) && ol.test(line);
+      const re = isOl ? ol : ul;
+      const listEl = h(isOl ? 'ol' : 'ul');
+      while (i < lines.length && re.test(lines[i])) listEl.append(h('li', null, inline(lines[i++].match(re)[1])));
+      body.append(listEl);
+      continue;
+    }
+    if (!line.trim()) flush(); else para.push(line);
+    i++;
+  }
+  flush();
+}
+
+function isNearBottom() { const l = ask.els.log; return l.scrollHeight - l.scrollTop - l.clientHeight <= 60; }
+function scrollLogBottom() { const l = ask.els.log; l.scrollTop = l.scrollHeight; }
+
+let rafPending = false;
+function scheduleLastRender(conv) {
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => {
+    rafPending = false;
+    if (ask.conv !== conv) return;
+    const follow = isNearBottom();
+    const last = ask.els.log.lastElementChild;
+    const m = conv.messages[conv.messages.length - 1];
+    if (last && m?.role === 'assistant' && last.classList.contains('msg-assistant')) fillAnswer(last, m);
+    else renderAsk();
+    if (follow) scrollLogBottom();
+  });
+}
+
+async function saveConversation(conv) {
+  const messages = conv.messages.map((m) => {
+    if (m.role !== 'assistant') return m;
+    const { started, ...rest } = m;
+    return rest;
+  });
+  try { await postJson('/api/conversation', { owner: conv.owner, repo: conv.repo, number: conv.number, messages }); } catch {}
+}
+
+function onDiffMouseUp(e) {
+  if (e.target.closest('button, a, input, label')) return;
+  const sel = window.getSelection();
+  const text = sel ? sel.toString() : '';
+  if (!text.trim()) return;
+  const node = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+  const w = node?.closest('.d2h-file-wrapper');
+  if (!w || !current) return;
+  const f = current.data.files[+w.dataset.index];
+  setAskContext({ path: f?.path, quote: text.slice(0, 8000) });
+}
+
+async function send() {
+  const conv = ask.conv;
+  const { ta } = ask.els;
+  const question = ta.value.trim();
+  if (!conv || conv.busy || !question) return;
+  const history = [];
+  for (const m of conv.messages) {
+    if (m.role === 'user') history.push({ role: 'user', text: m.text });
+    else if (m.status === 'done') history.push({ role: 'assistant', text: m.text });
+    else if (m.status === 'stopped') history.push({ role: 'assistant', text: m.text + '（ここで止めた）' });
+  }
+  const context = ask.context;
+  conv.messages.push({ role: 'user', text: question, context });
+  const ans = { role: 'assistant', text: '', tools: [], status: 'streaming', effort, started: Date.now() };
+  conv.messages.push(ans);
+  ask.context = null;
+  ta.value = ''; ta.style.height = 'auto';
+  conv.busy = true;
+  conv.controller = new AbortController();
+  renderAsk();
+  scrollLogBottom();
+  const ticker = setInterval(() => { if (!ans.text) scheduleLastRender(conv); }, 1000);
+  let finished = false;
+  try {
+    const res = await postJson('/api/ask', {
+      owner: conv.owner, repo: conv.repo, number: conv.number, history, question, effort,
+      context: context ? { path: context.path, quote: context.quote, note: context.note } : {},
+    }, conv.controller.signal);
+    if (!res.ok || !res.body) {
+      let msg = `失敗しました（${res.status}）`;
+      try { msg = (await res.json()).error || msg; } catch {}
+      throw new Error(msg);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const handle = (line) => {
+      let ev;
+      try { ev = JSON.parse(line); } catch { return; }
+      if (ev.t === 'text') ans.text += ev.v;
+      else if (ev.t === 'tool') { ans.tools.push(ev.v); if (ans.text && !ans.text.endsWith('\n\n')) ans.text += '\n\n'; }
+      else if (ev.t === 'done') { ans.text = ev.v; ans.status = 'done'; finished = true; }
+      else if (ev.t === 'error') { ans.status = 'error'; ans.error = ev.v; finished = true; }
+      scheduleLastRender(conv);
+    };
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (line.trim()) handle(line); }
+    }
+    if (buf.trim()) handle(buf);
+    if (!finished) { ans.status = 'error'; ans.error = '答えが途中で切れました'; }
+  } catch (e) {
+    if (e.name === 'AbortError') ans.status = 'stopped';
+    else if (!finished) { ans.status = 'error'; ans.error = e.message; }
+  }
+  clearInterval(ticker);
+  ans.seconds = Math.round((Date.now() - ans.started) / 1000);
+  delete ans.started;
+  conv.busy = false;
+  conv.controller = null;
+  if (ask.conv === conv) { const follow = isNearBottom(); renderAsk(); if (follow) scrollLogBottom(); }
+  saveConversation(conv);
+}
+
+function stop() {
+  const c = ask.conv;
+  if (c?.controller) c.controller.abort();
+}
+
+route();
+</script>
+</body>
+</html>

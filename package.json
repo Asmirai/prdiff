@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "dependencies": {
+    "@primer/octicons": "^19.43.0",
+    "diff2html": "3.4.48"
+  }
+}
