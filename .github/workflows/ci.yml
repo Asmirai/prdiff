@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test
+
+  mac-app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: ./mac/build.sh build
+      - name: アプリの中身を確かめる
+        run: |
+          app=mac/build/prdiff.app
+          test -x "$app/Contents/MacOS/prdiff"
+          test -f "$app/Contents/Resources/app/server.ts"
+          test -f "$app/Contents/Resources/app/node_modules/diff2html/bundles/js/diff2html-ui-slim.min.js"
+          test -f "$app/Contents/Resources/AppIcon.icns"
+          codesign --verify --strict "$app"

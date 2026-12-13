@@ -71,12 +71,41 @@ select.select { height: 28px; padding: 0 6px; border: 1px solid var(--border); b
 .topbar { position: sticky; top: 0; z-index: 30; height: var(--header-h); background: var(--bg-inset); border-bottom: 1px solid var(--border-muted); display: flex; align-items: center; gap: 16px; padding: 0 16px; }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--fg); font-weight: 600; font-size: 16px; }
 .brand:hover { text-decoration: none; }
+.refresh-btn svg { transition: transform .2s; }
+body.refreshing .refresh-btn svg { animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pull-hint { position: fixed; left: 50%; top: calc(var(--header-h) + 8px); z-index: 40; transform: translate(-50%, -8px); opacity: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 2em; background: var(--bg-button); border: 1px solid var(--border); color: var(--fg-muted); font-size: 12px; transition: opacity .15s, transform .15s; }
+.pull-hint.show { opacity: 1; transform: translate(-50%, 0); }
+.toast { position: fixed; left: 50%; bottom: 24px; z-index: 50; transform: translate(-50%, 8px); opacity: 0; pointer-events: none; max-width: min(640px, 90vw);
+  padding: 8px 16px; border-radius: 6px; background: var(--bg-button); border: 1px solid var(--closed); color: var(--fg); font-size: 13px; transition: opacity .15s, transform .15s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.pull-hint.ready { color: var(--fg); border-color: var(--accent); }
 .topsearch { margin-left: auto; flex: 1; max-width: 560px; position: relative; }
 .topsearch svg { position: absolute; left: 10px; top: 8px; color: var(--fg-muted); }
 .topsearch input { width: 100%; padding-left: 32px; background: var(--bg); }
 
 /* 一覧 */
-.list-page { max-width: 1012px; margin: 24px auto; padding: 0 16px; }
+.list-page { max-width: 1280px; margin: 24px auto; padding: 0 16px; display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
+.list-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.repo-side { position: sticky; top: calc(var(--header-h) + 24px); max-height: calc(100vh - var(--header-h) - 48px); overflow: auto; }
+.repo-side-title { font-size: 12px; font-weight: 600; color: var(--fg-muted); padding: 0 8px 8px; }
+.repo-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: var(--fg); cursor: pointer; text-align: left; font-size: 14px; position: relative; }
+.repo-item:hover { background: var(--bg-muted); }
+.repo-item[aria-current="true"] { background: var(--neutral-muted); font-weight: 600; }
+.repo-item[aria-current="true"]::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--accent); }
+.repo-item .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-item .owner { color: var(--fg-muted); font-weight: 400; }
+.repo-item .cnt { font-size: 12px; color: var(--fg-muted); background: var(--bg-button); border-radius: 2em; padding: 0 7px; }
+.repo-item svg { color: var(--fg-muted); flex: none; }
+.repo-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--bg-muted); border-bottom: 1px solid var(--border); font-weight: 600; }
+.repo-head a { color: var(--fg); } .repo-head a:hover { color: var(--accent); }
+.repo-head .owner { color: var(--fg-muted); font-weight: 400; }
+.repo-head .cnt { margin-left: auto; font-size: 12px; font-weight: 400; color: var(--fg-muted); }
+.repo-head + .pr-row { border-top: 0; }
+.list-foot { text-align: center; color: var(--fg-muted); }
+.list-foot:empty { display: none; }
+@media (max-width: 860px) { .list-page { grid-template-columns: minmax(0, 1fr); } .repo-side { position: static; max-height: none; } }
 .box { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .box-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--bg-muted); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .tabs { display: flex; gap: 4px; }
@@ -197,7 +226,10 @@ body.ask-open .ask { display: flex; }
 <header class="topbar">
   <a class="brand" href="#/" id="brand"></a>
   <div class="topsearch" id="topsearch"></div>
+  <button class="btn btn-sm refresh-btn" id="refresh" type="button" title="GitHub から読み直す（⌘R）"></button>
 </header>
+<div class="pull-hint" id="pull-hint"></div>
+<div class="toast" id="toast" role="status"></div>
 <main id="app"></main>
 <aside class="ask" id="ask"></aside>
 <script src="/vendor/diff2html-ui.js"></script>
@@ -278,6 +310,93 @@ document.getElementById('brand').append(icon('git-pull-request'), 'prdiff');
   document.getElementById('topsearch').append(icon('search'), input);
 }
 
+// ---- 読み直し ----
+// 一覧と PR は一度読むと画面が覚えておくので、ボタン・⌘R（アプリ）・一番上から引っ張る操作で GitHub から読み直す。
+// 新しいデータが取れてから入れ替える。失敗したときは今の画面を残して知らせる。
+let refreshing = null;
+function refresh() {
+  if (refreshing) return refreshing;
+  document.body.classList.add('refreshing');
+  refreshing = reload()
+    .catch((e) => showToast(`読み直せませんでした：${e.message}`))
+    .finally(() => { document.body.classList.remove('refreshing'); refreshing = null; });
+  return refreshing;
+}
+async function reload() {
+  const token = navToken;
+  const y = window.scrollY;
+  const m = location.hash.match(PR_HASH_RE);
+  if (m) {
+    const [, owner, repo, number] = m;
+    const key = `${owner}/${repo}/${number}`.toLowerCase();
+    const data = await api(`/api/pr?owner=${encodeURIComponent(owner)}&repo=${encodeURIComponent(repo)}&number=${number}`);
+    if (token !== navToken) return;   // 読み直している間に別の画面へ移った
+    const old = prCache.get(key);
+    prCache.set(key, data);
+    // 新しいコミットでは行がずれるので、前の解説は外す（サーバーに残した新しいコミットの分は、画面を作るときに読み戻す）。
+    // コミットが同じなら、作成中の解説もそのまま残す
+    const ui = prUi.get(key);
+    if (ui && old?.pr.headRefOid !== data.pr.headRefOid) ui.explain = new Map();
+  } else {
+    const state = list.state;
+    const data = await api(`/api/prs?state=${state}`);
+    if (token !== navToken) return;
+    list.cache = { [state]: { nodes: data.nodes, pageInfo: data.pageInfo, issueCount: data.issueCount } };
+  }
+  await route();
+  window.scrollTo(0, y);
+}
+let toastTimer;
+function showToast(text) {
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 6000);
+}
+window.prdiffRefresh = refresh;
+{
+  const btn = document.getElementById('refresh');
+  btn.append(icon('sync'), '更新');
+  btn.addEventListener('click', refresh);
+}
+// トラックパッドで、一番上にいる状態から続けて上へ引っ張ると読み直す。
+// 下から勢いで一番上まで来たとき（慣性のスクロール）は数えないよう、引っ張り始めに一番上にいたときだけ数える。
+{
+  const hint = document.getElementById('pull-hint');
+  const NEED = 160;
+  let pulled = 0, armed = false, lastWheel = 0, endTimer = null;
+  // ファイルの木・質問欄・リポジトリの一覧のように、中でスクロールする箱の中の操作は数えない
+  const inScrollBox = (el) => {
+    for (let n = el; n instanceof Element && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const oy = getComputedStyle(n).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return true;
+    }
+    return false;
+  };
+  const draw = () => {
+    hint.classList.toggle('show', pulled > 20);
+    hint.classList.toggle('ready', pulled >= NEED);
+    hint.replaceChildren(icon('sync'), pulled >= NEED ? '離すと更新' : '引っ張って更新');
+  };
+  window.addEventListener('wheel', (e) => {
+    const now = performance.now();
+    if (now - lastWheel > 300) armed = window.scrollY <= 0;   // 新しいひと続きの操作の始まり
+    lastWheel = now;
+    if (!armed || e.deltaY >= 0 || window.scrollY > 0 || inScrollBox(e.target)) {
+      if (e.deltaY > 0) { armed = false; pulled = 0; draw(); }
+      return;
+    }
+    pulled += -e.deltaY;
+    draw();
+    clearTimeout(endTimer);
+    endTimer = setTimeout(() => {
+      if (pulled >= NEED) refresh();
+      pulled = 0; armed = false; draw();
+    }, 180);
+  }, { passive: true });
+}
+
 // ---- 画面の切り替え ----
 let navToken = 0;
 let current = null; // 今の PR の画面の状態
@@ -286,25 +405,32 @@ function route() {
   const m = location.hash.match(PR_HASH_RE);
   teardownPr();
   window.scrollTo(0, 0);
-  if (m) showPr(m[1], m[2], m[3], token);
-  else showList(token);
+  return m ? showPr(m[1], m[2], m[3], token) : showList(token);
 }
 window.addEventListener('hashchange', route);
 
 // ---- 一覧 ----
-const list = { state: 'open', filter: '', cache: {} };
+// 左にリポジトリの一覧、右にリポジトリごとの箱を出す。選んだリポジトリは次に開いたときも残す。
+const list = { state: 'open', filter: '', repo: localStorage.getItem('prdiff.repo') || '', cache: {} };
 const TABS = [['open', 'Open', 'git-pull-request'], ['merged', 'Merged', 'git-merge'], ['closed', 'Closed', 'git-pull-request-closed'], ['all', 'すべて', null]];
 
+function repoName(full) {
+  const i = full.indexOf('/');
+  return [h('span', { class: 'owner' }, full.slice(0, i + 1)), full.slice(i + 1)];
+}
+
 function showList(token) {
+  document.title = 'prdiff';
   document.body.classList.remove('ask-open');
   updateAskWidth();
   app.replaceChildren();
   const tabs = h('div', { class: 'tabs', role: 'tablist' });
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'タイトル・リポジトリで絞り込む', value: list.filter });
-  const rows = h('div');
-  const foot = h('div', { class: 'box-foot' });
-  const box = h('div', { class: 'box' }, h('div', { class: 'box-head' }, tabs, filter), rows, foot);
-  app.append(h('div', { class: 'list-page' }, box));
+  const side = h('nav', { class: 'repo-side', 'aria-label': 'リポジトリ' });
+  const groups = h('div', { class: 'list-main' });
+  const foot = h('div', { class: 'list-foot' });
+  const head = h('div', { class: 'box' }, h('div', { class: 'box-head', style: 'border-bottom:0' }, tabs, filter));
+  app.append(h('div', { class: 'list-page' }, side, h('div', { class: 'list-main' }, head, groups, foot)));
 
   function drawTabs() {
     tabs.replaceChildren(...TABS.map(([key, label, ic]) => h('button', {
@@ -312,24 +438,57 @@ function showList(token) {
       onclick: () => { list.state = key; drawTabs(); load(); },
     }, ic ? icon(ic) : null, label)));
   }
+  function selectRepo(name) {
+    list.repo = name;
+    if (name) localStorage.setItem('prdiff.repo', name); else localStorage.removeItem('prdiff.repo');
+    drawRows();
+  }
+  function row(n) {
+    const st = prState(n);
+    const href = `#/${n.repository.nameWithOwner}/pull/${n.number}`;
+    return h('div', { class: 'pr-row' },
+      h('span', { class: `st c-${st.key}`, title: st.label }, icon(st.icon)),
+      h('div', { class: 'main' },
+        h('a', { class: 'title', href }, n.title),
+        h('div', { class: 'meta' }, `#${n.number} · ${ago(n.updatedAt)}に更新 · ${n.changedFiles} ファイル`)),
+      h('span', { class: 'stat' }, h('span', { class: 'add' }, `+${n.additions}`), ' ', h('span', { class: 'del' }, `−${n.deletions}`)));
+  }
   function drawRows() {
     const c = list.cache[list.state];
     foot.replaceChildren();
     if (!c) return;
-    if (c.error) { rows.replaceChildren(h('div', { style: 'padding:16px' }, h('div', { class: 'error-box' }, c.error))); return; }
+    if (c.error) { side.replaceChildren(); groups.replaceChildren(h('div', { class: 'error-box' }, c.error)); return; }
     const q = list.filter.trim().toLowerCase();
     const nodes = c.nodes.filter((n) => n && n.number && (!q || `${n.title} ${n.repository.nameWithOwner} #${n.number}`.toLowerCase().includes(q)));
-    if (!nodes.length) rows.replaceChildren(h('div', { class: 'message' }, '該当する PR はありません'));
-    else rows.replaceChildren(...nodes.map((n) => {
-      const st = prState(n);
-      const href = `#/${n.repository.nameWithOwner}/pull/${n.number}`;
-      return h('div', { class: 'pr-row' },
-        h('span', { class: `st c-${st.key}`, title: st.label }, icon(st.icon)),
-        h('div', { class: 'main' },
-          h('a', { class: 'title', href }, n.title),
-          h('div', { class: 'meta' }, `${n.repository.nameWithOwner} #${n.number} · ${ago(n.updatedAt)}に更新 · ${n.changedFiles} ファイル`)),
-        h('span', { class: 'stat' }, h('span', { class: 'add' }, `+${n.additions}`), ' ', h('span', { class: 'del' }, `−${n.deletions}`)));
-    }));
+
+    // リポジトリごとにまとめる。並びは、いちばん新しく更新した PR の順（一覧が更新の新しい順なので、最初に出た順）
+    const byRepo = new Map();
+    for (const n of nodes) {
+      const k = n.repository.nameWithOwner;
+      if (!byRepo.has(k)) byRepo.set(k, []);
+      byRepo.get(k).push(n);
+    }
+    // 選んだリポジトリが今のタブに無くても、0 件として左に残す（何を選んでいるかが分かるように）
+    const sideRepos = [...byRepo];
+    if (list.repo && !byRepo.has(list.repo)) sideRepos.push([list.repo, []]);
+
+    const partial = c.pageInfo.hasNextPage ? '+' : '';
+    side.replaceChildren(
+      h('div', { class: 'repo-side-title' }, 'リポジトリ'),
+      h('button', { class: 'repo-item', 'aria-current': String(!list.repo), onclick: () => selectRepo('') },
+        h('span', { class: 'nm' }, 'すべて'), h('span', { class: 'cnt' }, `${nodes.length}${partial}`)),
+      ...sideRepos.map(([name, ns]) => h('button', {
+        class: 'repo-item', 'aria-current': String(list.repo === name), title: name, onclick: () => selectRepo(name),
+      }, icon('repo'), h('span', { class: 'nm' }, ...repoName(name)), h('span', { class: 'cnt' }, String(ns.length)))));
+
+    const shown = list.repo ? [[list.repo, byRepo.get(list.repo) || []]] : [...byRepo];
+    if (!nodes.length || (list.repo && !byRepo.has(list.repo))) groups.replaceChildren(h('div', { class: 'box' }, h('div', { class: 'message' }, '該当する PR はありません')));
+    else groups.replaceChildren(...shown.map(([name, ns]) => h('section', { class: 'box' },
+      h('div', { class: 'repo-head' }, icon('repo'),
+        h('a', { href: `https://github.com/${name}/pulls`, target: '_blank', rel: 'noopener noreferrer' }, ...repoName(name)),
+        h('span', { class: 'cnt' }, `${ns.length} 件`)),
+      ...ns.map(row))));
+
     if (c.loadingMore) foot.append('読み込み中…');
     else if (c.pageInfo.hasNextPage) foot.append(h('button', { class: 'btn', onclick: () => load(true) }, `さらに読み込む（${c.nodes.length} / ${c.issueCount} 件）`));
     else foot.append(`${c.issueCount} 件`);
@@ -338,7 +497,7 @@ function showList(token) {
     const state = list.state;
     const c = list.cache[state];
     if (c && !more && !c.error) { drawRows(); return; }
-    if (!more) { rows.replaceChildren(h('div', { class: 'message' }, '読み込み中…')); foot.replaceChildren(); }
+    if (!more) { side.replaceChildren(); groups.replaceChildren(h('div', { class: 'box' }, h('div', { class: 'message' }, '読み込み中…'))); foot.replaceChildren(); }
     else { c.loadingMore = true; drawRows(); }
     try {
       const after = more ? c.pageInfo.endCursor : '';
@@ -353,7 +512,7 @@ function showList(token) {
   }
   filter.addEventListener('input', () => { list.filter = filter.value; drawRows(); });
   drawTabs();
-  load();
+  return load();
 }
 
 // ---- PR の画面 ----
@@ -395,6 +554,7 @@ async function showPr(owner, repo, number, token) {
     prCache.set(key, data);
   }
   if (token !== navToken) return;
+  document.title = `${data.pr.title} · ${owner}/${repo}#${number}`;
   if (!prUi.has(key)) prUi.set(key, { shown: new Set(['prod']), explain: new Map(), collapsed: new Set(), filter: '' });
   const ui = prUi.get(key);
   current = { key, owner, repo, number, data, ui, token, observer: null, wrappers: [], treeRows: new Map(), activePath: null };
@@ -590,7 +750,8 @@ async function onExplainClick(f) {
   if (st?.status === 'loading') return;
   if (st?.status === 'done') { st.hidden = !st.hidden; applyExplanation(f.path); return; }
   const ui = ctx.ui;
-  ui.explain.set(f.path, { status: 'loading' });
+  const map = ui.explain;   // 読み直しで新しいコミットに替わると、別の Map になる
+  map.set(f.path, { status: 'loading' });
   applyExplanation(f.path);
   let next;
   try {
@@ -602,8 +763,9 @@ async function onExplainClick(f) {
   } catch (e) {
     next = { status: 'error', error: e.message };
   }
-  ui.explain.set(f.path, next);
-  if (current && current.key === ctx.key && current.token === navToken) applyExplanation(f.path);
+  if (ui.explain !== map) return;   // 古いコミットの差分で作った解説なので捨てる
+  map.set(f.path, next);
+  if (current && current.key === ctx.key) applyExplanation(f.path);
 }
 
 function applyAllExplanations() {

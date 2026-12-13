@@ -1,49 +1,30 @@
 #!/usr/bin/env bun
-// prdiff: GitHub の PR の差分を手元のブラウザで読むための個人用ツール。
+// prdiff: GitHub の PR の差分を手元で読むためのツールのサーバー。画面は index.html。
 import { realpathSync, mkdirSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import octicons from "@primer/octicons";
-
-// ---- ファイルの種類の判定（上から順に当て、最初に合ったもの）。プロジェクトに合わせて書き換える ----
-type Category = "generated" | "docs" | "test" | "prod";
-const CATEGORY_RULES: { category: Category; test: (p: string) => boolean }[] = [
-  {
-    category: "generated",
-    test: (p) =>
-      /(^|\/)migrations\/meta\//.test(p) ||
-      /(^|\/)(bun\.lock|bun\.lockb|package-lock\.json|yarn\.lock|pnpm-lock\.yaml)$/.test(p) ||
-      p === "src/db/types.ts",
-  },
-  { category: "docs", test: (p) => /\.(md|mdx)$/.test(p) || p.startsWith("docs/") },
-  {
-    category: "test",
-    test: (p) => /\.(test|spec)\.(js|ts|jsx|tsx|mjs|cjs|mts|cts)$/.test(p) || /(^|\/)(e2e|__tests__|test)\//.test(p),
-  },
-];
-function categorize(path: string): Category {
-  for (const r of CATEGORY_RULES) if (r.test(path)) return r.category;
-  return "prod";
-}
+import { numberPatch, parseDiff, parseExtraRules, type ExtraRules, type FileDiff } from "./src/diff.ts";
 
 // ---- 設定 ----
 const ROOT = dirname(realpathSync(import.meta.path));
 const PORT = Number(process.env.PRDIFF_PORT || 4477);
 const HOME = homedir();
 const CACHE = join(HOME, ".cache", "prdiff");
+const CONFIG = join(process.env.XDG_CONFIG_HOME || join(HOME, ".config"), "prdiff", "config.json");
 const EXPLAIN_DIR = join(CACHE, "explain");
 const ASK_DIR = join(CACHE, "ask");
 const ICON_NAMES = [
   "git-pull-request", "git-merge", "git-pull-request-closed", "git-pull-request-draft",
   "chevron-down", "chevron-right", "file", "file-directory-fill", "file-directory-open-fill",
   "diff-added", "diff-modified", "diff-removed", "diff-renamed", "link-external", "arrow-left",
-  "search", "sparkle-fill", "x", "square-fill", "plus", "paper-airplane",
+  "search", "sparkle-fill", "x", "repo", "sync", "square-fill", "plus", "paper-airplane",
 ];
 const ICONS: Record<string, string> = {};
 for (const n of ICON_NAMES) {
-  const o = (octicons as any)[n];
+  const o = octicons[n];
   if (o) ICONS[n] = o.toSVG({ width: 16 });
   else console.warn(`prdiff: アイコン ${n} がありません`);
 }
@@ -105,14 +86,35 @@ function childEnv() {
   return env;
 }
 
+// 起動した gh と claude。サーバーが止まるときに一緒に止める（アプリの終了は、サーバーにだけ SIGTERM を送るため）
+const children = new Set<ReturnType<typeof Bun.spawn>>();
+function track<T extends ReturnType<typeof Bun.spawn>>(p: T): T {
+  children.add(p);
+  p.exited.finally(() => children.delete(p));
+  return p;
+}
+let stopping = false;
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.on(sig, async () => {
+    if (stopping) return;
+    stopping = true;
+    const alive = [...children];
+    for (const p of alive) { try { p.kill(); } catch {} }
+    // claude は片付けに少し時間がかかることがある。1.5 秒待って残っていれば強制で止める
+    await Promise.race([Promise.all(alive.map((p) => p.exited)), Bun.sleep(1500)]);
+    for (const p of alive) if (p.exitCode === null && p.signalCode === null) { try { p.kill("SIGKILL"); } catch {} }
+    process.exit(0);
+  });
+}
+
 async function run(cmd: string[], opts: { cwd?: string; stdin?: string } = {}) {
-  const p = Bun.spawn(cmd, {
+  const p = track(Bun.spawn(cmd, {
     cwd: opts.cwd,
     env: childEnv(),
     stdin: opts.stdin !== undefined ? new TextEncoder().encode(opts.stdin) : "ignore",
     stdout: "pipe",
     stderr: "pipe",
-  });
+  }));
   const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
   return { stdout, stderr, code };
 }
@@ -129,33 +131,28 @@ async function readJson(path: string) {
 }
 
 // ---- PR の取得 ----
-type FileDiff = { path: string; status: string; additions: number; deletions: number; category: Category; patch: string };
 type PrData = { pr: any; files: FileDiff[] };
 const prCache = new Map<string, PrData>();
 const prKey = (o: string, r: string, n: string) => `${o}/${r}/${n}`.toLowerCase();
 
-function parseDiff(diff: string): FileDiff[] {
-  const chunks = diff.split(/^(?=diff --git )/m).filter((c) => c.startsWith("diff --git "));
-  return chunks.map((patch) => {
-    const hunkAt = patch.search(/^@@/m);
-    const header = hunkAt >= 0 ? patch.slice(0, hunkAt) : patch;
-    const body = hunkAt >= 0 ? patch.slice(hunkAt) : "";
-    let path = "?";
-    let m: RegExpMatchArray | null;
-    if ((m = header.match(/^\+\+\+ b\/(.+)$/m))) path = m[1];
-    else if ((m = header.match(/^rename to (.+)$/m))) path = m[1];
-    else if ((m = header.match(/^--- a\/(.+)$/m))) path = m[1];
-    else if ((m = header.match(/^diff --git a\/(.+?) b\/(.+)$/m))) path = m[2];
-    const status = /^new file mode/m.test(header) ? "added"
-      : /^deleted file mode/m.test(header) ? "removed"
-      : /^rename from /m.test(header) ? "renamed" : "modified";
-    let additions = 0, deletions = 0;
-    for (const line of body.split("\n")) {
-      if (line.startsWith("+")) additions++;
-      else if (line.startsWith("-")) deletions++;
-    }
-    return { path, status, additions, deletions, category: categorize(path), patch };
-  });
+// 利用者の設定（~/.config/prdiff/config.json）。PR を読むたびに読むので、書き換えたらサーバーを起動し直さずに効く。
+//   { "extraRules": { "generated": ["src/db/types.ts"] },
+//     "repos": { "owner/repo": { "extraRules": { "test": ["fixtures/**"] } } } }
+// リポジトリごとの決まりを、全体の決まりより先に当てる。
+async function extraRulesFor(owner: string, repo: string): Promise<ExtraRules[]> {
+  let config: any;
+  try { config = JSON.parse(await readFile(CONFIG, "utf8")); }
+  catch (e: any) {
+    if (e?.code === "ENOENT") return [];
+    throw new HttpError(500, `${CONFIG} を読めませんでした: ${e?.message ?? e}`);
+  }
+  try {
+    const repos = config?.repos ?? {};
+    const key = Object.keys(repos).find((k) => k.toLowerCase() === `${owner}/${repo}`.toLowerCase());
+    return [parseExtraRules(key ? repos[key]?.extraRules : undefined), parseExtraRules(config?.extraRules)];
+  } catch (e: any) {
+    throw new HttpError(500, `${CONFIG}: ${e.message}`);
+  }
 }
 
 async function fetchPr(owner: string, repo: string, number: string): Promise<PrData> {
@@ -165,7 +162,7 @@ async function fetchPr(owner: string, repo: string, number: string): Promise<PrD
       "number,title,body,url,author,headRefName,headRefOid,baseRefName,state,isDraft,additions,deletions,changedFiles"]),
     gh(["pr", "diff", number, "-R", R, "--color", "never"]),
   ]);
-  const data = { pr: JSON.parse(view), files: parseDiff(diff) };
+  const data = { pr: JSON.parse(view), files: parseDiff(diff, await extraRulesFor(owner, repo)) };
   prCache.set(prKey(owner, repo, number), data);
   return data;
 }
@@ -251,24 +248,7 @@ const checkEffort = (e: unknown) => (EFFORTS.includes(String(e)) ? String(e) : "
 const CLAUDE_BASE = ["claude", "-p", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"];
 
 // ---- 解説 ----
-type Row = { kind: "hunk" | "add" | "del" | "ctx"; text: string; old: number | null; new: number | null };
-function numberPatch(patch: string): Row[] {
-  const at = patch.indexOf("\n@@");
-  if (at < 0) return [];
-  const lines = patch.slice(at + 1).split("\n");
-  while (lines.length && lines[lines.length - 1] === "") lines.pop();
-  const rows: Row[] = [];
-  let o = 0, n = 0;
-  for (const line of lines) {
-    const h = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)/);
-    if (h) { o = +h[1]; n = +h[2]; rows.push({ kind: "hunk", text: line, old: null, new: null }); }
-    else if (line.startsWith("\\")) continue;
-    else if (line.startsWith("+")) rows.push({ kind: "add", text: line, old: null, new: n++ });
-    else if (line.startsWith("-")) rows.push({ kind: "del", text: line, old: o++, new: null });
-    else rows.push({ kind: "ctx", text: line, old: o++, new: n++ });
-  }
-  return rows;
-}
+
 
 const explainFile = (o: string, r: string, n: string, oid: string, path: string) =>
   join(EXPLAIN_DIR, sha1([o, r, n, oid, path].join("\n")) + ".json");
@@ -406,10 +386,10 @@ async function ask(body: any, req: Request) {
   const tools = clone
     ? ["--tools", "Read,Grep,Glob", "--disallowedTools", "Read(./.env*)", "Read(./**/.env*)", "Read(./**/*.pem)", "Read(./**/*.key)"]
     : ["--tools", ""];
-  const proc = Bun.spawn([...CLAUDE_BASE, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+  const proc = track(Bun.spawn([...CLAUDE_BASE, "--output-format", "stream-json", "--verbose", "--include-partial-messages",
     "--effort", effort, ...tools, "--system-prompt", ASK_SYSTEM], {
     cwd: clone ?? tmpdir(), env: childEnv(), stdin: new TextEncoder().encode(input), stdout: "pipe", stderr: "pipe",
-  });
+  }));
   const stderrText = new Response(proc.stderr).text();
   let killed = false;
   const kill = () => { if (!killed) { killed = true; try { proc.kill(); } catch {} } };
